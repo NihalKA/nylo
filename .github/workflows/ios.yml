@@ -18,8 +18,8 @@ env:
   OPENUI_TELEMETRY_DISABLED: "1"
 jobs:
   simulator:
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-26-intel
+    timeout-minutes: 120
     env:
       CI: '1'
       NYLO_BUILD_STAMP: ${{ inputs.build_stamp }}
@@ -45,6 +45,17 @@ jobs:
       - name: Record iOS source marker
         run: python3 scripts/ios-build-identity.py prepare
       - run: xcodebuild -version
+      - name: Compile for real iPhones without signing
+        run: |
+          mkdir -p artifacts
+          npx expo prebuild --clean --platform ios --no-install
+          (cd ios && pod install)
+          xcodebuild -workspace ios/Nylo.xcworkspace -scheme Nylo -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build > artifacts/ios-device-build.log 2>&1 || { grep -n "error:" artifacts/ios-device-build.log | head -40; tail -60 artifacts/ios-device-build.log; exit 1; }
+          app="$RUNNER_TEMP/device/Build/Products/Release-iphoneos/Nylo.app"
+          grep -n "NyloOnDeviceModel.*warning:" artifacts/ios-device-build.log || true
+          xcrun otool -L "$app/Nylo" | grep FoundationModels
+          xcrun otool -L "$app/Nylo" | grep FoundationModels | grep -q weak
+          echo "Apple on-device model is compiled in and optional on older iOS."
       - run: bash scripts/ios-simulator.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
