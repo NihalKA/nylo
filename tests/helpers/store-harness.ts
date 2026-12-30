@@ -9,6 +9,7 @@ import { createApprovalQueue } from "../../src/approval-queue";
 
 type Store = ReturnType<typeof import("../../src/store").useStore>;
 export type SDKRequest = Parameters<typeof runSDKAgent>[0];
+import type { OnDeviceAdapter, OnDeviceStatus } from "../../src/on-device";
 import { deferred } from "./deferred";
 export { deferred } from "./deferred";
 
@@ -22,6 +23,7 @@ export async function mountStore(
     permission?: (title: string, message: string) => Promise<boolean>;
     background?: (token: string) => boolean;
     backgroundBegin?: () => Promise<boolean>;
+    onDevice?: { status: OnDeviceStatus; adapter: OnDeviceAdapter };
   } = {},
 ) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -74,6 +76,10 @@ export async function mountStore(
       streamingFetch: () => {
         throw new Error("Unexpected network request");
       },
+    },
+    "./on-device-model": {
+      onDeviceStatus: () => options.onDevice?.status ?? "unsupported",
+      onDeviceAdapter: options.onDevice?.adapter ?? null,
     },
     "./background-response": {
       beginBackgroundResponse: async (token: string, expired: () => void) => {

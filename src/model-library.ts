@@ -1,4 +1,23 @@
 import { Connection } from "./types";
+
+export const onDeviceId = "on-device";
+// Reserved .invalid host: this entry can never reach a network destination,
+// even if a code path were to treat it as an ordinary provider.
+export const onDeviceConnection: Connection = {
+  id: onDeviceId,
+  name: "On this device",
+  provider: "apple",
+  protocol: "compatible",
+  baseUrl: "https://on-device.invalid",
+  model: "Apple on-device model",
+  models: ["Apple on-device model"],
+  imageModel: "",
+  webSearch: false,
+};
+export function isOnDevice(connection?: Pick<Connection, "provider">) {
+  return connection?.provider === "apple";
+}
+
 export function connectionModels(connection: Connection): string[] {
   return [
     ...new Set(

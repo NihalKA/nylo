@@ -8,6 +8,7 @@ import { router } from "expo-router";
 import Constants from "expo-constants";
 import { createConversation, uid, removeDeviceCheckData } from "../src/domain";
 import { useStore } from "../src/store";
+import { isOnDevice } from "../src/model-library";
 import {
   Button,
   FormScroll,
@@ -29,8 +30,13 @@ const testInstructions =
 export default function DeviceCheck() {
   useTheme();
   const { data, update, send, stop, runningId } = useStore();
+  // These checks cover network streaming and memory tools, which the on-device
+  // model does not use.
+  const providers = data.connections.filter((c) => !isOnDevice(c));
   const [selected, setSelected] = useState(
-    data.deviceCheck?.connectionId || data.defaultConnectionId,
+    data.deviceCheck?.connectionId ||
+      providers.find((c) => c.id === data.defaultConnectionId)?.id ||
+      "",
   );
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
@@ -41,7 +47,7 @@ export default function DeviceCheck() {
   const [sdkDocuments, setSDKDocuments] = useState<Attachment[]>([]);
   const [restartResult, setRestartResult] = useState("");
   const check = data.deviceCheck;
-  const connection = data.connections.find(
+  const connection = providers.find(
     (c) => c.id === (check?.connectionId || selected),
   );
   const agent = data.agents.find((a) => a.id === check?.agentId);
@@ -255,7 +261,7 @@ export default function DeviceCheck() {
         {!check ? (
           <>
             <Text style={s.eyebrow}>CHOOSE A SAVED PROVIDER</Text>
-            {data.connections.map((c) => (
+            {providers.map((c) => (
               <Press
                 key={c.id}
                 accessibilityRole="radio"
@@ -278,7 +284,7 @@ export default function DeviceCheck() {
                 </Text>
               </Press>
             ))}
-            {!data.connections.length ? (
+            {!providers.length ? (
               <Button
                 title="Connect your AI"
                 onPress={() => router.push("/connection")}

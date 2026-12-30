@@ -1,5 +1,5 @@
 export type Protocol = "openai" | "anthropic" | "compatible";
-export type ProviderKind = "openai" | "anthropic" | "custom";
+export type ProviderKind = "openai" | "anthropic" | "custom" | "apple";
 export type Connection = {
   id: string;
   name: string;

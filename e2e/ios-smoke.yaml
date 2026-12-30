@@ -32,9 +32,9 @@ appId: com.nylohq.nylo
 - tapOn: ".*Connect your AI.*"
 - assertVisible: "AI providers"
 - scrollUntilVisible:
-    element: "NyloHQ"
+    element: "Custom API"
     direction: DOWN
-- tapOn: "NyloHQ"
+- tapOn: "Custom API"
 - takeScreenshot: 04-provider-setup
 # The retained compact failure shows this system banner covering Go back;
 # tapping through it opened iOS Settings. Keep the navigation check unchanged.
