@@ -1,7 +1,7 @@
 import { connectionCapabilities } from "../src/capabilities";
 import { Text } from "../src/typography";
 import { modelCatalogReducer } from "../src/model-catalog";
-import { connectionModels } from "../src/model-library";
+import { connectionModels, isOnDevice } from "../src/model-library";
 import { credentialDestination } from "../src/credentials";
 import { listModels } from "../src/models";
 import { streamingFetch } from "../src/transport";
@@ -52,14 +52,6 @@ const providerPresets = [
     baseUrl: "https://api.anthropic.com/v1",
   },
   {
-    id: "nylohq",
-    label: "NyloHQ",
-    provider: "custom",
-    protocol: "openai",
-    name: "NyloHQ",
-    baseUrl: "https://codex.nylohq.com/v1",
-  },
-  {
     id: "custom",
     label: "Custom API",
     provider: "custom",
@@ -69,12 +61,7 @@ const providerPresets = [
   },
 ] as const;
 function selectedPreset(connection: Connection) {
-  if (connectionProvider(connection) !== "custom")
-    return connectionProvider(connection);
-  return connection.protocol === "openai" &&
-    connection.baseUrl.replace(/\/+$/, "") === "https://codex.nylohq.com/v1"
-    ? "nylohq"
-    : "custom";
+  return connectionProvider(connection);
 }
 
 const draftConnection = (protocol: Protocol = "openai"): Connection => ({
@@ -105,8 +92,14 @@ function ProviderSettings({
   editId?: string;
   pdfSetup: boolean;
 }) {
-  const { data, saveConnection, deleteConnection, update, runningId } =
-    useStore();
+  const {
+    data,
+    onDevice,
+    saveConnection,
+    deleteConnection,
+    update,
+    runningId,
+  } = useStore();
   const [draft, setDraft] = useState<Connection | null>(
     data.connections.find((c) => c.id === editId) ||
       (data.connections.length ? null : draftConnection()),
@@ -361,7 +354,9 @@ function ProviderSettings({
         <Text style={s.sub}>
           {pdfSetup
             ? "Use an API format and model that your provider supports. Your PDF and draft stay in the chat. Opening these settings sends nothing."
-            : "Connect your provider with an API key. Its charges and data policies apply."}
+            : onDevice === "available"
+              ? "The on-device model is free and needs no key. You can also use an account you already have with another provider."
+              : "Use an account you already have with an AI provider. Nylo sells nothing and adds no charges of its own."}
         </Text>
         {pdfSetup && draft ? (
           <View style={{ gap: 12 }}>
@@ -392,42 +387,57 @@ function ProviderSettings({
             <View style={[s.between, { gap: 12 }]}>
               <View style={{ flex: 1 }}>
                 <Text style={[s.text, { fontWeight: "600" }]}>{c.name}</Text>
-                <Text style={s.sub}>
-                  {connectionModels(c).length}{" "}
-                  {connectionModels(c).length === 1 ? "model" : "models"} ·
-                  default {c.model}
-                </Text>
-                <Text style={s.sub}>
-                  {connectionProvider(c) === "custom" ? "Custom API · " : ""}
-                  {new URL(c.baseUrl).host}
-                </Text>
+                {isOnDevice(c) ? (
+                  <Text style={s.sub}>
+                    {c.model}. Free, works offline, and your messages stay on
+                    this device. Text only.
+                  </Text>
+                ) : (
+                  <>
+                    <Text style={s.sub}>
+                      {connectionModels(c).length}{" "}
+                      {connectionModels(c).length === 1 ? "model" : "models"} ·
+                      default {c.model}
+                    </Text>
+                    <Text style={s.sub}>
+                      {connectionProvider(c) === "custom"
+                        ? "Custom API · "
+                        : ""}
+                      {new URL(c.baseUrl).host}
+                    </Text>
+                  </>
+                )}
               </View>
-              <IconButton
-                name="create-outline"
-                label={`Edit ${c.name}`}
-                onPress={() => {
-                  setDraft(c);
-                  setKey("");
-                  setNotice("");
-                }}
-              />
-              <IconButton
-                name="trash-outline"
-                label={`Remove ${c.name}`}
-                disabled={!!runningId || busy}
-                onPress={() =>
-                  void action(async () => {
-                    if (
-                      await confirm(
-                        "Remove connection?",
-                        "The saved key will be removed. Your conversations remain on this device.",
-                        "Remove",
-                      )
-                    )
-                      await deleteConnection(c.id);
-                  })
-                }
-              />
+              {isOnDevice(c) ? null : (
+                <>
+                  <IconButton
+                    name="create-outline"
+                    label={`Edit ${c.name}`}
+                    onPress={() => {
+                      setDraft(c);
+                      setKey("");
+                      setNotice("");
+                    }}
+                  />
+                  <IconButton
+                    name="trash-outline"
+                    label={`Remove ${c.name}`}
+                    disabled={!!runningId || busy}
+                    onPress={() =>
+                      void action(async () => {
+                        if (
+                          await confirm(
+                            "Remove connection?",
+                            "The saved key will be removed. Your conversations remain on this device.",
+                            "Remove",
+                          )
+                        )
+                          await deleteConnection(c.id);
+                      })
+                    }
+                  />
+                </>
+              )}
             </View>
             <Press
               accessibilityRole="radio"
@@ -670,8 +680,8 @@ function ProviderSettings({
               </Text>
             </View>
             <Text style={s.sub}>
-              Get an API key from your provider’s developer dashboard. An
-              ordinary chat subscription may use separate billing.
+              Use a key from an account you already have. Its usage terms and
+              data policies apply.
             </Text>
             {shownModels.length ? (
               <Button
@@ -803,8 +813,7 @@ function ProviderSettings({
             <Text style={s.sub}>
               Saving does not verify model access. Select all includes the
               returned catalog (up to 500 models); enter a model ID manually if
-              missing. Consumer ChatGPT/Claude subscriptions do not include API
-              credits.
+              missing. Access depends on your account with the provider.
             </Text>
           </View>
         ) : null}

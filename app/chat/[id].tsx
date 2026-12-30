@@ -9,7 +9,7 @@ import { shareGeneratedFile, exportResponse } from "../../src/file-export";
 import { BlurTargetView, BlurView } from "expo-blur";
 import { Text, TextInput, fonts } from "../../src/typography";
 import { attachmentFlowReducer } from "../../src/attachment-flow";
-import { modelSections } from "../../src/model-library";
+import { isOnDevice, modelSections } from "../../src/model-library";
 import { Attachment } from "../../src/types";
 import { attachmentUri, validateAttachments } from "../../src/attachments";
 import {
@@ -1804,14 +1804,16 @@ export function Chat({
                   </Text>
                   {hasPdf ? (
                     <Text style={[s.sub, { fontSize: 12 }]}>
-                      {c.protocol === "compatible"
-                        ? "Chat Completions · PDFs unavailable"
-                        : c.protocol === "openai"
-                          ? "Responses"
-                          : "Claude Messages"}
+                      {isOnDevice(c)
+                        ? "Text only · PDFs unavailable"
+                        : c.protocol === "compatible"
+                          ? "Chat Completions · PDFs unavailable"
+                          : c.protocol === "openai"
+                            ? "Responses"
+                            : "Claude Messages"}
                     </Text>
                   ) : null}
-                  {hasPdf && c.protocol === "compatible" ? (
+                  {hasPdf && c.protocol === "compatible" && !isOnDevice(c) ? (
                     <Press
                       accessibilityRole="button"
                       accessibilityLabel={`Edit API format for ${c.name}`}
@@ -1842,7 +1844,7 @@ export function Chat({
                 <Press
                   key={choiceId}
                   accessibilityRole="radio"
-                  accessibilityLabel={`${c.name}. ${model}${hasPdf && c.protocol === "compatible" ? ". PDFs unavailable with Chat Completions" : ""}`}
+                  accessibilityLabel={`${c.name}. ${model}${hasPdf && c.protocol === "compatible" ? (isOnDevice(c) ? ". PDFs unavailable" : ". PDFs unavailable with Chat Completions") : ""}`}
                   accessibilityState={{
                     checked:
                       c.id === connection?.id && model === connection.model,

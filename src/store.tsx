@@ -47,7 +47,10 @@ import {
 } from "./domain";
 import { readData, readKey, removeKey, writeData, writeKey } from "./storage";
 import { safeError } from "./providers";
-import { runSDKAgent } from "./sdk-engine";
+import { runSDKAgent, type SDKOptions } from "./sdk-engine";
+import { isOnDevice, onDeviceId } from "./model-library";
+import { generateOnDevice, OnDeviceStatus, syncOnDevice } from "./on-device";
+import { onDeviceAdapter, onDeviceStatus } from "./on-device-model";
 import { streamingFetch } from "./transport";
 import { beginBackgroundResponse } from "./background-response";
 
@@ -75,6 +78,7 @@ type ActiveResponse = {
 };
 type Store = {
   data: AppData;
+  onDevice: OnDeviceStatus;
   ready: boolean;
   storageError: string;
   // Any active chat, for app-wide busy guards on shared/destructive operations.
@@ -115,6 +119,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const current = useRef(data);
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState("");
+  const [onDevice, setOnDevice] = useState<OnDeviceStatus>(onDeviceStatus);
   const [runningIds, setRunningIds] = useState<string[]>([]);
   const runningId = runningIds[0] || null;
   const [responseProgress, setResponseProgress] = useState<
@@ -207,6 +212,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           );
       });
     const subscription = AppState.addEventListener("change", (state) => {
+      // Apple Intelligence can be switched on, or finish downloading, while away.
+      if (state === "active") setOnDevice(onDeviceStatus());
       for (const response of active.current.values()) {
         if (
           state === "background" &&
@@ -225,6 +232,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         response.controller.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (ready && syncOnDevice(current.current, onDevice) !== current.current)
+      void update((d) => syncOnDevice(d, onDevice)).catch(() => {});
+  }, [ready, onDevice, data.connections]);
 
   const newChat = async (agentId?: string) => {
     if (agentId && agentId === current.current.deviceCheck?.agentId)
@@ -324,6 +336,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (active.current.size)
         throw new Error("Stop running responses before changing a connection.");
       const connection = validateConnection(input);
+      if (isOnDevice(connection))
+        throw new Error("The on-device model needs no setup.");
       const previous = current.current.connections.find(
         (c) => c.id === connection.id,
       );
@@ -346,6 +360,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         throw new Error(
           "Re-enter your API key to bind it securely to this provider.",
         );
+      const replacesOnDevice = (d: AppData) =>
+        !previous && d.defaultConnectionId === onDeviceId;
       const activate = async () => {
         await update((d) => ({
           ...d,
@@ -363,7 +379,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               previousId === nextId ||
               c.credentialId !== previousId,
           ),
-          defaultConnectionId: d.defaultConnectionId || connection.id,
+          // Adding a provider is a clear choice; replacing one is not.
+          defaultConnectionId:
+            !d.defaultConnectionId || replacesOnDevice(d)
+              ? connection.id
+              : d.defaultConnectionId,
+          // Chats that have not started yet follow the new default.
+          conversations: replacesOnDevice(d)
+            ? d.conversations.map((c) =>
+                c.connectionId === onDeviceId && !c.messages.length && !c.model
+                  ? { ...c, connectionId: connection.id }
+                  : c,
+              )
+            : d.conversations,
         }));
       };
       if (key.trim()) {
@@ -493,6 +521,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         preservedReplies,
         retryFiles,
       } = prepared;
+      const local = isOnDevice(connection);
       const destination = credentialDestination(connection);
       const credentialId = connection.credentialId || connection.id;
       const requestAttachments = messages.flatMap((m) => m.attachments || []);
@@ -502,7 +531,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         connection,
         requestAttachments,
       );
-      if (pendingAttachments.length) {
+      // The on-device model shares nothing, so there is nothing to approve.
+      if (pendingAttachments.length && !local) {
         clock.enter("approval");
         progress({ stage: "approval" });
         if (
@@ -524,6 +554,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           );
       }
       if (
+        !local &&
         !(current.current.providerConsents || []).some(
           (c) =>
             c.credentialId === credentialId &&
@@ -565,11 +596,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ],
         }));
       }
-      const key = await readKey(
-        connection.credentialId || connection.id,
-        credentialDestination(connection),
-      );
-      if (!key)
+      const key = local
+        ? ""
+        : await readKey(
+            connection.credentialId || connection.id,
+            credentialDestination(connection),
+          );
+      if (!key && !local)
         throw new Error(
           "Add your API key in Settings. Browser preview keys must be re-entered after a reload.",
         );
@@ -695,9 +728,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         accepted = true;
         onAccepted?.();
         if (controller.signal.aborted) throw new Error("Response stopped.");
-        await runSDKAgent({
+        const respond = local
+          ? (request: SDKOptions) =>
+              generateOnDevice(onDeviceAdapter, onDeviceStatus(), {
+                ...request,
+                token: assistantId,
+              })
+          : runSDKAgent;
+        await respond({
           connection,
-          key,
+          key: key || "",
           messages,
           instructions,
           useTools: !!agent && options?.tools !== false,
@@ -920,7 +960,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           status: controller.signal.aborted ? "interrupted" : "error",
           error: controller.signal.aborted
             ? interruptionMessage(interruption || "stopped", clock.stage)
-            : safeError(error, key),
+            : safeError(error, key || ""),
         }).catch(() => {});
       } finally {
         clearInterval(timeout);
@@ -958,6 +998,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     <StoreContext.Provider
       value={{
         data,
+        onDevice,
         ready,
         storageError,
         runningId,

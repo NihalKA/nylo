@@ -1,4 +1,8 @@
-import { connectionModels } from "./model-library";
+import {
+  connectionModels,
+  isOnDevice,
+  onDeviceConnection,
+} from "./model-library";
 import { readInteractiveReply } from "./interactive-reply";
 import { validateAttachments, validateGeneratedFiles } from "./attachments";
 import {
@@ -59,7 +63,9 @@ export function connectionProvider(connection: Connection) {
   );
 }
 
-export function validateConnection(connection: Connection) {
+export function validateConnection(connection: Connection): Connection {
+  // The built-in model has no destination or key, so nothing in it is editable.
+  if (isOnDevice(connection)) return { ...onDeviceConnection };
   if (!connection.name.trim()) throw new Error("Give this connection a name.");
   if (connection.model.length > 200)
     throw new Error("Model IDs must be at most 200 characters.");
@@ -78,7 +84,11 @@ export function validateConnection(connection: Connection) {
       "The base URL must not contain credentials, query parameters, or a fragment.",
     );
   const provider = connectionProvider(connection);
-  if (!["openai", "anthropic", "custom"].includes(provider))
+  if (
+    provider !== "openai" &&
+    provider !== "anthropic" &&
+    provider !== "custom"
+  )
     throw new Error("Choose a supported provider type.");
   if (
     provider !== "custom" &&

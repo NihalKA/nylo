@@ -608,6 +608,13 @@ function AgentSwitcher({
 }
 
 function ConnectCard() {
+  const { onDevice } = useStore();
+  const hint =
+    onDevice === "not-enabled"
+      ? "To chat for free without a key, turn on Apple Intelligence in this device’s Settings, then come back."
+      : onDevice === "preparing"
+        ? "This device is still downloading its free on-device model. Nylo will use it as soon as it is ready."
+        : "";
   return (
     <View
       style={{
@@ -628,6 +635,7 @@ function ConnectCard() {
           <Text style={s.sub}>
             Use your own API key to get replies. Provider charges apply.
           </Text>
+          {hint ? <Text style={[s.sub, { marginTop: 6 }]}>{hint}</Text> : null}
         </View>
       </View>
       <Button
